@@ -45,11 +45,6 @@ KP_LKM_PATCH := 10
 endif
 ccflags-y += -DKP_LKM_MAJOR=$(KP_LKM_MAJOR) -DKP_LKM_MINOR=$(KP_LKM_MINOR) -DKP_LKM_PATCH=$(KP_LKM_PATCH)
 
-ifeq ($(CONFIG_ARM64),y)
-KP_NEW_DCACHE_FLUSH := $(shell grep -q __flush_dcache_area $(srctree)/arch/arm64/include/asm/cacheflush.h; echo $$?)
-ccflags-y += -DKP_NEW_DCACHE_FLUSH=$(KP_NEW_DCACHE_FLUSH)
-endif
-
 ccflags-y += -Wno-declaration-after-statement -Wno-unused-function -Wno-unused-variable
 ccflags-y += -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
 
