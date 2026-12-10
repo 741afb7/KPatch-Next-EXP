@@ -298,3 +298,43 @@ jobs:
             user/build/android/kpatch-android
           allowUpdates: true
           replacesArtifacts: true
+
+  Build-lkm:
+    uses: ./.github/workflows/build-lkm.yml
+
+  Release-lkm:
+    needs: Build-lkm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate version
+        id: parse_version
+        run: |
+          MAJOR=$(grep '#define MAJOR' version | awk '{print $3}')
+          MINOR=$(grep '#define MINOR' version | awk '{print $3}')
+          PATCH=$(grep '#define PATCH' version | awk '{print $3}')
+          REVISION=$(grep '#define REVISION' revision | awk '{print $3}' | tr -d '\r')
+
+          if [ "$REVISION" = "0" ]; then
+            VERSION="$MAJOR.$MINOR.$PATCH"
+          else
+            VERSION="$MAJOR.$MINOR.$PATCH-$REVISION"
+          fi
+
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-lkm'
+          path: lkm-out
+          merge-multiple: true
+      - name: Release LKM
+        uses: ncipollo/release-action@v1.14.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ steps.parse_version.outputs.VERSION }}
+          artifacts: |
+            lkm-out/*kernelpatch.ko
+          allowUpdates: true
+          replacesArtifacts: true
