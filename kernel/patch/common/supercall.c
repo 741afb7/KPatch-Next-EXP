@@ -261,11 +261,12 @@ int supercall_install()
 {
     int rc = 0;
 
-    /* The magic supercall short-circuits the real syscall. hook_syscalln_override
-     * routes it through the global dispatcher when that is hooked at
-     * invoke_syscall, so syscall 45 uses the same single trampoline as every
-     * other syscall; it falls back to the per-syscall hook otherwise. */
-    hook_err_t err = hook_syscalln_override(__NR_supercall, 6, supercall_before, 0, 0);
+    /* Route syscall 45 through the gated global dispatcher whenever
+     * invoke_syscall granularity is active so skip_origin works; otherwise fall
+     * back to hook_syscalln() (before() still performs the root check). */
+    hook_err_t err = syscall_hook_dispatch_can_skip()
+                         ? hook_syscalln_gated(__NR_supercall, 6, supercall_before, 0, 0)
+                         : hook_syscalln(__NR_supercall, 6, supercall_before, 0, 0);
     if (err) {
         log_boot("install supercall hook error: %d\n", err);
         rc = err;

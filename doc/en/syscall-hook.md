@@ -54,9 +54,25 @@ hook_err_t hook_compat_syscalln(int nr, int narg, void *before, void *after, voi
 void unhook_compat_syscalln(int nr, void *before, void *after);
 ```
 
-These APIs use the best available mechanism for the current kernel. After
-`syscall_dispatch_init()` has run, kernels with syscall wrappers use one shared
-dispatcher hook. The target search order is:
+These APIs select the best per-syscall mechanism (`fp_hook_syscalln` or
+`inline_hook_syscalln`) for the current kernel. They preserve full
+`skip_origin` support and do not depend on a UID gate.
+
+For hooks that should use the shared dispatcher, use the gated variants:
+
+```c
+hook_err_t hook_syscalln_gated(int nr, int narg, void *before, void *after, void *udata);
+void unhook_syscalln_gated(int nr, void *before, void *after);
+hook_err_t hook_compat_syscalln_gated(int nr, int narg, void *before, void *after, void *udata);
+void unhook_compat_syscalln_gated(int nr, void *before, void *after);
+```
+
+The API names are retained for upstream compatibility. This project does not
+include the upstream SU compatibility layer or its UID gate, so these APIs do
+not perform UID filtering here.
+
+After `syscall_dispatch_init()` has run, kernels with syscall wrappers route
+these registrations through one shared dispatcher hook. The target search order is:
 
 1. `invoke_syscall`, at syscall-handler granularity.
 2. A compiler-generated suffixed `invoke_syscall` symbol.
@@ -67,14 +83,13 @@ dispatcher hook. The target search order is:
 With a dispatcher, registrations are kept in a bounded slot table. Native and
 compat32 registrations are separate, the syscall tables are not modified, and
 all dispatched syscalls use the same trampoline. If syscall wrappers are
-unavailable, the target cannot be resolved, or installation fails, registration
-continues through the per-syscall fallback.
+unavailable, the target cannot be resolved, or installation fails, gated
+registration falls back to the per-syscall mechanism.
 
 `syscall_hook_global_enabled()` reports whether the shared dispatcher is active.
-`hook_syscalln_legacy()` always uses the original per-syscall mechanism and is
-useful when legacy handler-level behavior is required. The public dispatcher is
-initialized by KPatch after syscall discovery; KPMs normally only call the hook
-registration APIs.
+`syscall_hook_dispatch_can_skip()` reports whether it is hooked at
+`invoke_syscall` granularity, where `skip_origin` is supported. KPatch initializes
+the dispatcher after syscall discovery; KPMs normally only call registration APIs.
 
 ## Callback Signature
 
@@ -112,23 +127,16 @@ void before_openat(hook_fargs4_t *args, void *udata)
 }
 ```
 
-Register this callback with `hook_syscalln_override`, not `hook_syscalln`:
-
-```c
-hook_err_t hook_syscalln_override(int nr, int narg, void *before,
-                                  void *after, void *udata);
-```
-
-The override is honored by the shared dispatcher only when its target is
-`invoke_syscall`. At that granularity it skips only the real syscall handler;
-`el0_svc_common` still performs syscall entry and exit processing. If the target
-is `el0_svc_common`, or the dispatcher is unavailable, the override falls back
-to the per-syscall mechanism. Ordinary `hook_syscalln` registrations never
-enable `skip_origin` in the shared dispatcher.
-
-The magic supercall uses this override API. This preserves its short-circuit
-behavior without making ordinary dispatcher hooks capable of skipping the
-common syscall path.
+`hook_syscalln()` and the direct per-syscall APIs support `skip_origin`.
+`hook_syscalln_gated()` supports it only when
+`syscall_hook_dispatch_can_skip()` is non-zero (the dispatcher is hooked at
+`invoke_syscall` granularity). In that case only the real syscall handler is
+skipped while `el0_svc_common` still performs syscall entry and exit processing.
+At `el0_svc_common` granularity the dispatcher cannot honor `skip_origin`;
+callers requiring it use the ordinary per-syscall API. If the dispatcher is
+unavailable, the gated API falls back to per-syscall hooks, which retain their
+normal `skip_origin` support. The magic supercall uses the shared dispatcher
+only when it can skip safely; otherwise it uses the ordinary per-syscall API.
 
 ## Notes
 
@@ -136,7 +144,6 @@ common syscall path.
   accessing syscall parameters.
 - Always call the matching unhook function from the KPM exit callback.
 - The shared dispatcher has 64 registration slots and dispatches at most 16
-  matching callbacks for one syscall; the legacy strategies keep their own
-  per-syscall chain limits.
+  matching callbacks for one syscall; per-syscall hooks keep their own chain limits.
 - Use `compat_strncpy_from_user` and `compat_copy_to_user` for userspace memory
   access inside hooks.

@@ -67,9 +67,8 @@ static void before_rest_init(hook_fargs4_t *args, void *udata)
     if ((rc = bypass_kcfi())) goto out;
     log_boot("bypass_kcfi done: %d\n", rc);
 
-    /* Must precede supercall_install and other syscall-hook users so their
-     * hook_syscalln calls register with the dispatcher instead of patching the
-     * table. */
+    /* Must precede supercall_install so syscall 45 can register with the global
+     * dispatcher when it is hooked at invoke_syscall granularity. */
     syscall_dispatch_init();
 
     if ((rc = resolve_struct())) goto out;
